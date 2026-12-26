@@ -47,7 +47,17 @@ function mapSportToKind(sport: string): WorkoutKind {
 }
 
 export function ActivitiesPage() {
-  const { hrZones, powerZones, saveWorkoutSession } = useAppData();
+  const { hrZones, powerZones, workoutSessions, saveWorkoutSession } = useAppData();
+
+  const isAlreadyInLog = (f: ConvertedFitFile) => {
+    const date = parseFlexibleDate(f.summary.startTime) ?? '';
+    const title = f.fileName.replace(/\.fit$/i, '').replace(/[_-]+/g, ' ').trim().toLowerCase();
+    return workoutSessions.some(
+      (s) =>
+        (s.sourceFile && s.sourceFile.toLowerCase() === f.fileName.toLowerCase()) ||
+        (s.date === date && s.title.trim().toLowerCase() === title),
+    );
+  };
 
   const [files, setFiles] = useState<ConvertedFitFile[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -91,6 +101,11 @@ export function ActivitiesPage() {
 
   const saveOneToLog = async (f: ConvertedFitFile) => {
     if (f.status !== 'ok') return;
+    if (isAlreadyInLog(f)) {
+      setSavedIds((prev) => new Set(prev).add(f.id));
+      setBanner(`Skipped "${f.fileName}" — already saved in your Workout Log.`);
+      return;
+    }
     const now = new Date().toISOString();
     const date = parseFlexibleDate(f.summary.startTime) ?? todayKey();
     const kind = mapSportToKind(f.summary.sport);
@@ -124,13 +139,21 @@ export function ActivitiesPage() {
 
   const saveAllToLog = async () => {
     let count = 0;
+    let skipped = 0;
     for (const f of files) {
-      if (f.status === 'ok' && !savedIds.has(f.id)) {
-        await saveOneToLog(f);
-        count++;
+      if (f.status !== 'ok') continue;
+      if (savedIds.has(f.id) || isAlreadyInLog(f)) {
+        skipped++;
+        continue;
       }
+      await saveOneToLog(f);
+      count++;
     }
-    if (count > 0) setBanner(`Saved ${count} activity summaries to your Workout Log.`);
+    setBanner(
+      `Saved ${count} new activity summari${count === 1 ? 'y' : 'es'}${
+        skipped > 0 ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''
+      }.`,
+    );
   };
 
   const handleExportCsv = (f: ConvertedFitFile, ds: ExportDatasetType) => {
@@ -283,7 +306,7 @@ export function ActivitiesPage() {
             </div>
             {files.map((f) => {
               const isSel = selected?.id === f.id;
-              const isSaved = savedIds.has(f.id);
+              const isSaved = savedIds.has(f.id) || isAlreadyInLog(f);
               return (
                 <div
                   key={f.id}

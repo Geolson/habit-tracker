@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import type { ZoneDefinition } from '../types/models';
 import { computeZoneDistribution } from '../utils/zones';
+import { computeAerobicMetrics } from '../utils/aerobic';
 
 interface FitActivityChartsProps {
   records: Record<string, unknown>[];
@@ -190,9 +191,50 @@ export function FitActivityCharts({
     () => computeZoneDistribution(pwrRaw, powerZones, timerSeconds),
     [pwrRaw, powerZones, timerSeconds],
   );
+  const z2Zone = useMemo(
+    () => hrZones.find((z) => z.label.toLowerCase() === 'z2') ?? null,
+    [hrZones],
+  );
+  const aerobic = useMemo(
+    () => computeAerobicMetrics(records, z2Zone?.min ?? 142, z2Zone?.max ?? 156),
+    [records, z2Zone],
+  );
 
   return (
     <div className="space-y-4">
+      {(aerobic.efficiencyIndex !== null || aerobic.z2CompliancePct !== null) && (
+        <div className="grid grid-cols-3 gap-3">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-soft text-center">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">Efficiency (Spd/HR)</div>
+            <div className="text-base font-bold tabular-nums mt-0.5 text-brand-600 dark:text-brand-400">
+              {aerobic.efficiencyIndex ?? '—'}
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-soft text-center">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">HR Decoupling</div>
+            <div
+              className={`text-base font-bold tabular-nums mt-0.5 ${
+                aerobic.decouplingPct === null
+                  ? ''
+                  : aerobic.decouplingPct <= 5
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+              }`}
+            >
+              {aerobic.decouplingPct !== null ? `${aerobic.decouplingPct}%` : '—'}
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-soft text-center">
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+              In Z2 ({z2Zone?.min ?? 142}–{z2Zone?.max ?? 156})
+            </div>
+            <div className="text-base font-bold tabular-nums mt-0.5">
+              {aerobic.z2CompliancePct !== null ? `${aerobic.z2CompliancePct}%` : '—'}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Offline GPS Route Preview */}
       {gpsRoute ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-soft space-y-2">

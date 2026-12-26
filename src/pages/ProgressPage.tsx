@@ -25,7 +25,23 @@ import {
 } from '../utils/dates';
 
 export function ProgressPage() {
-  const { habits, dailyLogsMap, dayStatusMap, workoutSessions } = useAppData();
+  const { phases, habits, dailyLogsMap, dayStatusMap, workoutSessions } = useAppData();
+  const activePhases = useMemo(() => phases.filter((p) => !p.archived), [phases]);
+
+  const phaseComparison = useMemo(() => {
+    return activePhases.map((p) => {
+      const start = p.startDate;
+      const end = p.endDate || todayKey();
+      const sessions = workoutSessions.filter((w) => w.date >= start && w.date <= end);
+      const rides = sessions.filter((w) => w.kind === 'cycling');
+      const strength = sessions.filter((w) => w.kind === 'strength');
+      const totalKm = rides.reduce((s, w) => s + (w.distanceKm ?? 0), 0);
+      const totalMin = sessions.reduce((s, w) => s + (w.durationMin ?? 0), 0);
+      const hrVals = rides.map((w) => w.avgHr).filter((v): v is number => typeof v === 'number');
+      const avgHr = hrVals.length > 0 ? Math.round(hrVals.reduce((a, b) => a + b, 0) / hrVals.length) : null;
+      return { phase: p, rides: rides.length, strength: strength.length, totalKm: Number(totalKm.toFixed(1)), totalMin, avgHr };
+    });
+  }, [activePhases, workoutSessions]);
   const [monthCursor, setMonthCursor] = useState(() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() };
@@ -95,9 +111,52 @@ export function ProgressPage() {
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Progress</h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-          Weekly consistency, monthly rhythm, and training volume trends.
+          Weekly consistency, monthly rhythm, phase comparison, and training volume trends.
         </p>
       </div>
+
+      {/* Phase-to-Phase Comparison */}
+      {phaseComparison.length > 0 && (
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {phaseComparison.map((pc) => (
+            <div
+              key={pc.phase.id}
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-soft space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold truncate">{pc.phase.name}</span>
+                {pc.phase.focusZone && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 font-semibold shrink-0">
+                    {pc.phase.focusZone}
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {pc.phase.startDate} → {pc.phase.endDate ?? 'ongoing'}
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs tabular-nums">
+                <div>
+                  <span className="text-slate-500">Rides:</span> <strong>{pc.rides}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Strength:</span> <strong>{pc.strength}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Distance:</span> <strong>{pc.totalKm} km</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Volume:</span> <strong>{pc.totalMin}m</strong>
+                </div>
+                {pc.avgHr && (
+                  <div className="col-span-2">
+                    <span className="text-slate-500">Avg Ride HR:</span> <strong>{pc.avgHr} bpm</strong>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Weekly Checklist Grid */}
       <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-soft p-4 overflow-hidden">

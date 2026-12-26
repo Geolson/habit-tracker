@@ -14,6 +14,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
+import { InstallPrompt } from './InstallPrompt';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Today', icon: CheckCircle2, end: true },
@@ -140,6 +141,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             </div>
           )}
+          <InstallPrompt />
           {children}
         </main>
       </div>
