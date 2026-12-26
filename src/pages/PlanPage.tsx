@@ -94,6 +94,22 @@ export function PlanPage() {
 
   const handleSyncFullCalendar = async () => {
     const cal = buildFullCalendarSyncPreset();
+
+    // Clean up old sample/overlapping templates so Tuesday shows ONLY 1 ride matching your calendar
+    const staleTemplateIds = [
+      'tpl_zone2_ride',
+      'tpl_strength_base',
+      'tpl_tue_weekday_z2',
+      'tpl_tue_rolling_z2',
+      'tpl_thu_easy_flush',
+      'tpl_sat_long_z2',
+    ];
+    for (const oldId of staleTemplateIds) {
+      if (workoutTemplates.some((t) => t.id === oldId)) {
+        await deleteWorkoutTemplate(oldId);
+      }
+    }
+
     await saveTrainingPlan(cal.plan, true);
     await updateProfileSettings({
       activePlanId: cal.plan.id,
@@ -105,7 +121,7 @@ export function PlanPage() {
     for (const st of cal.dayStatusEntries) {
       await updateDayStatus(st.date, st.status, st.note);
     }
-    setSyncMessage('Synced full calendar plan: Phase 0–2, 5 habits, 10 workouts, custom HR zones & 5 travel/event days.');
+    setSyncMessage('Cleaned old sample rides & synced Phase 0–2 from your Google Calendar (1 ride per day).');
     setTimeout(() => setSyncMessage(''), 5000);
   };
 
