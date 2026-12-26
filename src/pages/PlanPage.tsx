@@ -15,6 +15,8 @@ import { useAppData } from '../context/AppDataContext';
 import { ZonesEditor } from '../components/ZonesEditor';
 import type { Habit, Phase, TrainingPlan, WorkoutKind, WorkoutTemplate } from '../types/models';
 import { DAY_SHORT, slugId, todayKey } from '../utils/dates';
+import { buildFullCalendarSyncPreset, buildPhase2BuildPreset } from '../utils/sampleSeed';
+import { buildCustomScreenshotHrZones } from '../utils/zones';
 
 export function PlanPage() {
   const {
@@ -27,6 +29,7 @@ export function PlanPage() {
     saveTrainingPlan,
     deleteTrainingPlan,
     updateProfileSettings,
+    updateDayStatus,
     savePhase,
     deletePhase,
     saveHabit,
@@ -37,6 +40,24 @@ export function PlanPage() {
 
   const [tab, setTab] = useState<'plans' | 'phases' | 'habits' | 'workouts' | 'zones'>('phases');
   const [showArchived, setShowArchived] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+
+  const handleSyncFullCalendar = async () => {
+    const cal = buildFullCalendarSyncPreset();
+    await saveTrainingPlan(cal.plan, true);
+    await updateProfileSettings({
+      activePlanId: cal.plan.id,
+      hrZones: buildCustomScreenshotHrZones(),
+    });
+    for (const ph of cal.phases) await savePhase(ph, true);
+    for (const h of cal.habits) await saveHabit(h, true);
+    for (const tpl of cal.workoutTemplates) await saveWorkoutTemplate(tpl, true);
+    for (const st of cal.dayStatusEntries) {
+      await updateDayStatus(st.date, st.status, st.note);
+    }
+    setSyncMessage('Synced full calendar plan: Phase 0–2, 5 habits, 10 workouts, custom HR zones & 5 travel/event days.');
+    setTimeout(() => setSyncMessage(''), 5000);
+  };
 
   // Plan form state
   const [editingPlan, setEditingPlan] = useState<TrainingPlan | null>(null);
@@ -273,6 +294,29 @@ export function PlanPage() {
         )}
       </div>
 
+      {/* Full Google Calendar Sync Banner */}
+      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-emerald-900 dark:text-emerald-200">
+          <div className="font-semibold">Sync Everything from Your Google Calendar (Phase 0–2)</div>
+          <div className="opacity-85 mt-0.5">
+            Dec 25 – Feb 13, 2027 • 3 Phases • 5 Daily Habits • 10 Cycling &amp; Strength Workouts • Custom HR Zones • Travel/Event Days
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleSyncFullCalendar}
+          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
+        >
+          Sync Calendar (Phase 0–2)
+        </button>
+      </div>
+
+      {syncMessage && (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200 font-medium">
+          {syncMessage}
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="flex overflow-x-auto gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         {(
@@ -450,7 +494,29 @@ export function PlanPage() {
 
       {/* Phases Tab */}
       {tab === 'phases' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-brand-200 dark:border-brand-800/60 bg-brand-50/70 dark:bg-brand-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-brand-900 dark:text-brand-200">
+              <div className="font-semibold">From Your Google Calendar: Phase 2: Build (W4–W6)</div>
+              <div className="opacity-85 mt-0.5">
+                Jan 25 – Feb 13, 2027 • Mon Strength A • Tue Rolling Z2 • Thu Easy Flush • Fri Upper B • Sat Long Z2
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const { phase, workoutTemplates: p2Templates } = buildPhase2BuildPreset(activePlanId);
+                await savePhase(phase, true);
+                for (const tpl of p2Templates) {
+                  await saveWorkoutTemplate(tpl, true);
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shrink-0"
+            >
+              Add Phase 2 Plan
+            </button>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <form
             onSubmit={handleSavePhase}
             className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-soft"
@@ -634,6 +700,7 @@ export function PlanPage() {
               })
             )}
           </div>
+        </div>
         </div>
       )}
 

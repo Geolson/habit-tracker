@@ -86,6 +86,12 @@ export function TodayPage() {
   }, [selectedDate, dailyLogsMap]);
 
   const activePhases = useMemo(() => phases.filter((p) => !p.archived), [phases]);
+  const currentPhase = useMemo(() => {
+    const dated = activePhases.find(
+      (p) => p.startDate <= selectedDate && (!p.endDate || p.endDate >= selectedDate),
+    );
+    return dated ?? activePhases[0];
+  }, [activePhases, selectedDate]);
   const activeHabits = useMemo(() => habits.filter((h) => !h.archived), [habits]);
   const scheduledHabits = useMemo(
     () => activeHabits.filter((h) => isHabitScheduledOn(h, selectedDate)),
@@ -97,10 +103,18 @@ export function TodayPage() {
   );
   const scheduledTemplates = useMemo(() => {
     const dow = getDayOfWeek(selectedDate);
-    return activeTemplates.filter(
-      (t) => !t.scheduledDays || t.scheduledDays.length === 0 || t.scheduledDays.includes(dow),
-    );
-  }, [activeTemplates, selectedDate]);
+    return activeTemplates.filter((t) => {
+      const dayMatch = !t.scheduledDays || t.scheduledDays.length === 0 || t.scheduledDays.includes(dow);
+      if (!dayMatch) return false;
+      if (!t.phaseId) return true;
+      const phase = activePhases.find((p) => p.id === t.phaseId);
+      if (!phase) return true;
+      if (phase.endDate) {
+        return selectedDate >= phase.startDate && selectedDate <= phase.endDate;
+      }
+      return true;
+    });
+  }, [activeTemplates, activePhases, selectedDate]);
 
   const daySessions = useMemo(
     () => workoutSessions.filter((s) => s.date === selectedDate),
@@ -116,7 +130,6 @@ export function TodayPage() {
   );
   const weekDates = useMemo(() => getWeekDates(selectedDate), [selectedDate]);
 
-  const currentPhase = activePhases[0];
   const isEmptyAccount = phases.length === 0 && habits.length === 0 && workoutTemplates.length === 0;
 
   const handleSaveNoteBlur = () => {
