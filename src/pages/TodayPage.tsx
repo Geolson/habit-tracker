@@ -60,7 +60,6 @@ export function TodayPage() {
     workoutSessions,
     viewMode,
     toggleHabitForDate,
-    toggleWorkoutTemplateForDate,
     updateDailyNote,
     updateDayStatus,
     saveWorkoutSession,
@@ -97,32 +96,12 @@ export function TodayPage() {
     () => activeHabits.filter((h) => isHabitScheduledOn(h, selectedDate)),
     [activeHabits, selectedDate],
   );
-  const activeTemplates = useMemo(
-    () => workoutTemplates.filter((t) => !t.archived),
-    [workoutTemplates],
-  );
-  const scheduledTemplates = useMemo(() => {
-    const dow = getDayOfWeek(selectedDate);
-    return activeTemplates.filter((t) => {
-      const dayMatch = !t.scheduledDays || t.scheduledDays.length === 0 || t.scheduledDays.includes(dow);
-      if (!dayMatch) return false;
-      if (!t.phaseId) return true;
-      const phase = activePhases.find((p) => p.id === t.phaseId);
-      if (!phase) return true;
-      if (phase.endDate) {
-        return selectedDate >= phase.startDate && selectedDate <= phase.endDate;
-      }
-      return true;
-    });
-  }, [activeTemplates, activePhases, selectedDate]);
-
   const daySessions = useMemo(
     () => workoutSessions.filter((s) => s.date === selectedDate),
     [workoutSessions, selectedDate],
   );
 
   const completedHabitIds = todayLog?.completedHabitIds ?? [];
-  const completedTemplateIds = todayLog?.completedWorkoutTemplateIds ?? [];
   const doneHabitCount = scheduledHabits.filter((h) => completedHabitIds.includes(h.id)).length;
   const overallStreak = useMemo(
     () => computeOverallStreak(activeHabits, dailyLogsMap, dayStatusMap, selectedDate),
@@ -362,62 +341,7 @@ export function TodayPage() {
             </div>
 
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {/* Scheduled Templates */}
-              {scheduledTemplates.map((tpl) => {
-                const done =
-                  completedTemplateIds.includes(tpl.id) ||
-                  daySessions.some((s) => s.templateId === tpl.id);
-                const Icon =
-                  tpl.kind === 'cycling'
-                    ? Bike
-                    : tpl.kind === 'mobility'
-                      ? StretchHorizontal
-                      : Dumbbell;
-                return (
-                  <div
-                    key={tpl.id}
-                    className="px-4 py-3 flex items-center gap-3 justify-between"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleWorkoutTemplateForDate(selectedDate, tpl.id)}
-                      className="flex items-center gap-3 flex-1 min-w-0 text-left"
-                    >
-                      <span
-                        className={`w-7 h-7 rounded-xl border-2 flex items-center justify-center shrink-0 transition-all ${
-                          done
-                            ? 'bg-brand-500 border-brand-500 text-white'
-                            : 'border-slate-300 dark:border-slate-600'
-                        }`}
-                      >
-                        {done && <Check className="w-4 h-4 stroke-[3]" />}
-                      </span>
-                      <Icon className="w-4 h-4 text-slate-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className={`text-sm font-medium truncate ${done ? 'line-through text-slate-400' : ''}`}>
-                          {tpl.title}
-                        </div>
-                        {viewMode === 'detailed' && (
-                          <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {tpl.kind}
-                            {tpl.defaultDurationMin ? ` · ${tpl.defaultDurationMin} min` : ''}
-                            {tpl.defaultRideType ? ` · ${tpl.defaultRideType}` : ''}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModalState({ open: true, template: tpl, session: null })}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0"
-                    >
-                      Log
-                    </button>
-                  </div>
-                );
-              })}
-
-              {/* Logged Sessions for selected date */}
+              {/* Synced Google Calendar & Logged Workout Sessions */}
               {daySessions.map((sess) => {
                 const Icon =
                   sess.kind === 'cycling'
@@ -452,9 +376,9 @@ export function TodayPage() {
                 );
               })}
 
-              {scheduledTemplates.length === 0 && daySessions.length === 0 && (
+              {daySessions.length === 0 && (
                 <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No workouts logged for this day yet.
+                  No workouts synced or logged for this day.
                 </div>
               )}
             </div>
