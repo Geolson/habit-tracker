@@ -1,0 +1,479 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file is for a personal Habit & Workout Tracker app.
+// All user data is strictly isolated under /users/{userId}/... with
+// owner-only read, create, update, and delete access.
+// All other paths are denied by default.
+//
+// Note on dates/timestamps:
+//   - Timestamp fields (createdAt, updatedAt) accept either a Firestore
+//     timestamp or an ISO 8601 date/datetime string (max 40 chars) to support
+//     client-side batch imports (CSV/Excel/JSON) and optimistic writes.
+//   - Regex checks on YYYY-MM-DD and ISO strings validate FORMAT ONLY, not
+//     calendar validity (e.g., Feb 31).
+//
+// Subcollection: /users/{userId}/profile/{docId}
+// Document ID: settings (or profile document ID)
+// Fields:
+//   - displayName: string | null (optional, 0..100 chars)
+//   - email: string | null (optional, valid email format, max 254 chars)
+//   - theme: string (optional, enum: ['light', 'dark', 'system'])
+//   - viewMode: string (optional, enum: ['simple', 'detailed'])
+//   - seeded: bool (optional)
+//   - createdAt: timestamp | ISO string (optional, immutable once set)
+//   - updatedAt: timestamp | ISO string (optional)
+//
+// Subcollection: /users/{userId}/phases/{phaseId}
+// Fields:
+//   - name: string (required, 1..120 chars)
+//   - order: number (required, -1000..100000)
+//   - startDate: string (required, YYYY-MM-DD)
+//   - endDate: string | null (optional, YYYY-MM-DD)
+//   - description: string | null (optional, 0..1000 chars)
+//   - archived: bool (required)
+//   - createdAt: timestamp | ISO string (required, immutable on update)
+//   - updatedAt: timestamp | ISO string (required)
+//
+// Subcollection: /users/{userId}/habits/{habitId}
+// Fields:
+//   - title: string (required, 1..160 chars)
+//   - phaseId: string | null (optional, 1..128 chars)
+//   - category: string | null (optional, 0..80 chars)
+//   - targetDays: list | null (optional, max 7 items, valid weekday ints/strings)
+//   - order: number (required, -1000..100000)
+//   - archived: bool (required)
+//   - notes: string | null (optional, 0..2000 chars)
+//   - createdAt: timestamp | ISO string (required, immutable on update)
+//   - updatedAt: timestamp | ISO string (required)
+//
+// Subcollection: /users/{userId}/dailyLogs/{dateStr}
+// Document ID: YYYY-MM-DD (must match data.date)
+// Fields:
+//   - date: string (required, YYYY-MM-DD, matches doc ID, immutable on update)
+//   - completedHabitIds: list (required, max 200 items)
+//   - completedWorkoutTemplateIds: list | null (optional, max 100 items)
+//   - notes: string | null (optional, 0..2000 chars)
+//   - updatedAt: timestamp | ISO string (required)
+//
+// Subcollection: /users/{userId}/dayStatus/{dateStr}
+// Document ID: YYYY-MM-DD (must match data.date)
+// Fields:
+//   - date: string (required, YYYY-MM-DD, matches doc ID, immutable on update)
+//   - status: string (required, enum: ['normal', 'travel', 'rest', 'event'])
+//   - note: string | null (optional, 0..500 chars)
+//   - updatedAt: timestamp | ISO string (required)
+//
+// Subcollection: /users/{userId}/workoutTemplates/{templateId}
+// Fields:
+//   - title: string (required, 1..160 chars)
+//   - kind: string (required, enum: ['cycling', 'strength', 'mobility'])
+//   - phaseId: string | null (optional, 1..128 chars)
+//   - defaultDurationMin: number | null (optional, 0..1440)
+//   - defaultRideType: string | null (optional, 0..80 chars)
+//   - scheduledDays: list | null (optional, max 7 items, valid weekday ints/strings)
+//   - exercises: list | null (optional, max 100 items)
+//   - order: number (required, -1000..100000)
+//   - archived: bool (required)
+//   - notes: string | null (optional, 0..2000 chars)
+//   - createdAt: timestamp | ISO string (required, immutable on update)
+//   - updatedAt: timestamp | ISO string (required)
+//
+// Subcollection: /users/{userId}/workoutSessions/{sessionId}
+// Fields:
+//   - date: string (required, YYYY-MM-DD)
+//   - templateId: string | null (optional, 1..128 chars)
+//   - kind: string (required, enum: ['cycling', 'strength', 'mobility'])
+//   - title: string (required, 1..160 chars)
+//   - durationMin: number | null (optional, 0..1440)
+//   - distanceKm: number | null (optional, 0..1000)
+//   - avgHr: number | null (optional, 0..260)
+//   - hrZone: string | null (optional, 0..40 chars)
+//   - rpe: number | null (optional, 1..10)
+//   - rideType: string | null (optional, 0..80 chars)
+//   - exercises: list | null (optional, max 100 items)
+//   - notes: string | null (optional, 0..2000 chars)
+//   - createdAt: timestamp | ISO string (required, immutable on update)
+//   - updatedAt: timestamp | ISO string (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path under /users/{userId}
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if user is owner based on document's uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure UID field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields have not changed (when present on existing doc)
+    function createdAtImmutable() {
+      return !('createdAt' in resource.data) ||
+        ('createdAt' in request.resource.data &&
+          request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    // Validate email format and max length
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate YYYY-MM-DD date string format (format only)
+    function isValidYmdDate(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // Validate ISO 8601 date or datetime string format (format only)
+    function isValidIsoDateString(val) {
+      return val is string &&
+        val.size() >= 10 &&
+        val.size() <= 40 &&
+        val.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?)?$");
+    }
+
+    // Accept either a Firestore timestamp or a valid ISO 8601 string
+    function isValidTimestamp(val) {
+      return val is timestamp || isValidIsoDateString(val);
+    }
+
+    // Validate optional timestamp field (omitted or valid timestamp/ISO string)
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || isValidTimestamp(data[field]);
+    }
+
+    // Validate required string within length bounds
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    // Validate optional nullable string within length bounds
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidString(data[field], minLen, maxLen);
+    }
+
+    // Validate optional nullable YYYY-MM-DD date string
+    function isValidOptionalNullableYmdDate(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidYmdDate(data[field]);
+    }
+
+    // Validate optional nullable email string
+    function isValidOptionalNullableEmail(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidEmail(data[field]);
+    }
+
+    // Validate required number within inclusive range
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Validate optional nullable number within inclusive range
+    function isValidOptionalNullableNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidNumberRange(data[field], minVal, maxVal);
+    }
+
+    // Validate list type and max size
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // Validate optional nullable list type and max size
+    function isValidOptionalNullableList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidList(data[field], maxSize);
+    }
+
+    // Validate weekday list (ints 0..7 or common weekday labels, max 7)
+    function isValidDayList(val) {
+      return val is list &&
+        val.size() <= 7 &&
+        val.hasOnly([
+          0, 1, 2, 3, 4, 5, 6, 7,
+          '0', '1', '2', '3', '4', '5', '6', '7',
+          'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun',
+          'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
+          'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+          'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+        ]);
+    }
+
+    // Validate optional nullable weekday list
+    function isValidOptionalNullableDayList(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidDayList(data[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators (called on BOTH create and update)
+    // ===============================================================
+
+    function isValidProfile(data) {
+      return hasOnlyAllowedFields([
+          'displayName', 'email', 'theme', 'viewMode',
+          'seeded', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalNullableString(data, 'displayName', 0, 100) &&
+        isValidOptionalNullableEmail(data, 'email') &&
+        (!('theme' in data) || data.theme in ['light', 'dark', 'system']) &&
+        (!('viewMode' in data) || data.viewMode in ['simple', 'detailed']) &&
+        (!('seeded' in data) || data.seeded is bool) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidPhase(data) {
+      return hasRequiredFields([
+          'name', 'order', 'startDate', 'archived', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'name', 'order', 'startDate', 'endDate', 'description',
+          'archived', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidNumberRange(data.order, -1000, 100000) &&
+        isValidYmdDate(data.startDate) &&
+        isValidOptionalNullableYmdDate(data, 'endDate') &&
+        isValidOptionalNullableString(data, 'description', 0, 1000) &&
+        data.archived is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHabit(data) {
+      return hasRequiredFields([
+          'title', 'order', 'archived', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'title', 'phaseId', 'category', 'targetDays', 'order',
+          'archived', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 160) &&
+        isValidOptionalNullableString(data, 'phaseId', 1, 128) &&
+        isValidOptionalNullableString(data, 'category', 0, 80) &&
+        isValidOptionalNullableDayList(data, 'targetDays') &&
+        isValidNumberRange(data.order, -1000, 100000) &&
+        data.archived is bool &&
+        isValidOptionalNullableString(data, 'notes', 0, 2000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyLog(data, dateStr) {
+      return isValidYmdDate(dateStr) &&
+        hasRequiredFields([
+          'date', 'completedHabitIds', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'date', 'completedHabitIds', 'completedWorkoutTemplateIds',
+          'notes', 'updatedAt'
+        ]) &&
+        data.date == dateStr &&
+        isValidYmdDate(data.date) &&
+        isValidList(data.completedHabitIds, 200) &&
+        isValidOptionalNullableList(data, 'completedWorkoutTemplateIds', 100) &&
+        isValidOptionalNullableString(data, 'notes', 0, 2000) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDayStatus(data, dateStr) {
+      return isValidYmdDate(dateStr) &&
+        hasRequiredFields([
+          'date', 'status', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'date', 'status', 'note', 'updatedAt'
+        ]) &&
+        data.date == dateStr &&
+        isValidYmdDate(data.date) &&
+        data.status in ['normal', 'travel', 'rest', 'event'] &&
+        isValidOptionalNullableString(data, 'note', 0, 500) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkoutTemplate(data) {
+      return hasRequiredFields([
+          'title', 'kind', 'order', 'archived', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'title', 'kind', 'phaseId', 'defaultDurationMin',
+          'defaultRideType', 'scheduledDays', 'exercises',
+          'order', 'archived', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 160) &&
+        data.kind in ['cycling', 'strength', 'mobility'] &&
+        isValidOptionalNullableString(data, 'phaseId', 1, 128) &&
+        isValidOptionalNullableNumber(data, 'defaultDurationMin', 0, 1440) &&
+        isValidOptionalNullableString(data, 'defaultRideType', 0, 80) &&
+        isValidOptionalNullableDayList(data, 'scheduledDays') &&
+        isValidOptionalNullableList(data, 'exercises', 100) &&
+        isValidNumberRange(data.order, -1000, 100000) &&
+        data.archived is bool &&
+        isValidOptionalNullableString(data, 'notes', 0, 2000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkoutSession(data) {
+      return hasRequiredFields([
+          'date', 'kind', 'title', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'date', 'templateId', 'kind', 'title', 'durationMin',
+          'distanceKm', 'avgHr', 'hrZone', 'rpe', 'rideType',
+          'exercises', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidYmdDate(data.date) &&
+        isValidOptionalNullableString(data, 'templateId', 1, 128) &&
+        data.kind in ['cycling', 'strength', 'mobility'] &&
+        isValidString(data.title, 1, 160) &&
+        isValidOptionalNullableNumber(data, 'durationMin', 0, 1440) &&
+        isValidOptionalNullableNumber(data, 'distanceKm', 0, 1000) &&
+        isValidOptionalNullableNumber(data, 'avgHr', 0, 260) &&
+        isValidOptionalNullableString(data, 'hrZone', 0, 40) &&
+        isValidOptionalNullableNumber(data, 'rpe', 1, 10) &&
+        isValidOptionalNullableString(data, 'rideType', 0, 80) &&
+        isValidOptionalNullableList(data, 'exercises', 100) &&
+        isValidOptionalNullableString(data, 'notes', 0, 2000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // ===============================================================
+    // User-Owned Subcollections (Strict Owner-Only Isolation)
+    // ===============================================================
+
+    match /users/{userId} {
+
+      match /profile/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidProfile(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidProfile(request.resource.data) &&
+          createdAtImmutable();
+        allow delete: if isOwner(userId);
+      }
+
+      match /phases/{phaseId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidPhase(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidPhase(request.resource.data) &&
+          createdAtImmutable();
+        allow delete: if isOwner(userId);
+      }
+
+      match /habits/{habitId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidHabit(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidHabit(request.resource.data) &&
+          createdAtImmutable();
+        allow delete: if isOwner(userId);
+      }
+
+      match /dailyLogs/{dateStr} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidDailyLog(request.resource.data, dateStr);
+        allow update: if isOwner(userId) &&
+          isValidDailyLog(request.resource.data, dateStr) &&
+          request.resource.data.date == resource.data.date;
+        allow delete: if isOwner(userId);
+      }
+
+      match /dayStatus/{dateStr} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidDayStatus(request.resource.data, dateStr);
+        allow update: if isOwner(userId) &&
+          isValidDayStatus(request.resource.data, dateStr) &&
+          request.resource.data.date == resource.data.date;
+        allow delete: if isOwner(userId);
+      }
+
+      match /workoutTemplates/{templateId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidWorkoutTemplate(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidWorkoutTemplate(request.resource.data) &&
+          createdAtImmutable();
+        allow delete: if isOwner(userId);
+      }
+
+      match /workoutSessions/{sessionId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidWorkoutSession(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidWorkoutSession(request.resource.data) &&
+          createdAtImmutable();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny All Other Paths
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
