@@ -12,6 +12,7 @@ import { auth, googleProvider, isFirebaseConfigured } from '../services/firebase
 import {
   deleteHabit as repoDeleteHabit,
   deletePhase as repoDeletePhase,
+  deleteTrainingPlan as repoDeleteTrainingPlan,
   deleteWorkoutSession as repoDeleteWorkoutSession,
   deleteWorkoutTemplate as repoDeleteWorkoutTemplate,
   ensureInitialProfile,
@@ -24,6 +25,7 @@ import {
   subscribeProfile,
   upsertHabit as repoUpsertHabit,
   upsertPhase as repoUpsertPhase,
+  upsertTrainingPlan as repoUpsertTrainingPlan,
   upsertWorkoutSession as repoUpsertWorkoutSession,
   upsertWorkoutTemplate as repoUpsertWorkoutTemplate,
 } from '../services/repository';
@@ -36,13 +38,21 @@ import type {
   Phase,
   SyncState,
   ThemeMode,
+  TrainingPlan,
   UserProfile,
   ViewMode,
   WorkoutSession,
   WorkoutTemplate,
+  ZoneDefinition,
 } from '../types/models';
 import { buildSamplePhase1Seed } from '../utils/sampleSeed';
 import { addDays, slugId, todayKey } from '../utils/dates';
+import {
+  buildDefaultHrZones,
+  buildDefaultPowerZones,
+  DEFAULT_FTP_WATTS,
+  DEFAULT_MAX_HR,
+} from '../utils/zones';
 
 interface AppDataContextValue {
   isFirebaseConfigured: boolean;
@@ -62,6 +72,14 @@ interface AppDataContextValue {
   syncState: SyncState;
   dataLoaded: boolean;
 
+  trainingPlans: TrainingPlan[];
+  activePlanId: string | null;
+  hrZones: ZoneDefinition[];
+  powerZones: ZoneDefinition[];
+  maxHr: number;
+  restingHr: number | null;
+  ftpWatts: number;
+
   phases: Phase[];
   habits: Habit[];
   dailyLogs: DailyLog[];
@@ -78,7 +96,11 @@ interface AppDataContextValue {
 
   setTheme: (mode: ThemeMode) => Promise<void>;
   setViewMode: (mode: ViewMode) => Promise<void>;
+  updateProfileSettings: (partial: Partial<UserProfile>) => Promise<void>;
   seedSamplePhase1: () => Promise<void>;
+
+  saveTrainingPlan: (plan: TrainingPlan, isNew?: boolean) => Promise<void>;
+  deleteTrainingPlan: (id: string) => Promise<void>;
 
   toggleHabitForDate: (date: string, habitId: string) => Promise<void>;
   toggleWorkoutTemplateForDate: (date: string, templateId: string) => Promise<void>;
@@ -163,6 +185,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [demoMode, setDemoMode] = useState(false);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [trainingPlans, setTrainingPlans] = useState<TrainingPlan[]>([]);
   const [phases, setPhases] = useState<Phase[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
@@ -206,6 +229,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
       if (!fbUser) {
         setProfile(null);
+        setTrainingPlans([]);
         setPhases([]);
         setHabits([]);
         setDailyLogs([]);
@@ -241,6 +265,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         if (p?.viewMode) setLocalViewMode(p.viewMode);
         updatePending('profile', hasPending);
         markLoaded('profile');
+      }),
+      subscribeCollection<TrainingPlan>(uid, 'trainingPlans', (items, _fc, hasPending) => {
+        setTrainingPlans(items.sort((a, b) => a.order - b.order));
+        updatePending('trainingPlans', hasPending);
       }),
       subscribeCollection<Phase>(uid, 'phases', (items, _fc, hasPending) => {
         setPhases(items.sort((a, b) => a.order - b.order));
@@ -385,6 +413,47 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       setLocalViewMode(mode);
       setProfile((prev) => (prev ? { ...prev, viewMode: mode } : prev));
       if (user && !demoMode) await saveProfile(user.uid, { viewMode: mode });
+    },
+    [user, demoMode],
+  );
+
+  const updateProfileSettings = useCallback(
+    async (partial: Partial<UserProfile>) => {
+      const now = new Date().toISOString();
+      setProfile((prev) => ({
+        displayName: prev?.displayName ?? (demoMode ? 'Demo Athlete' : user?.displayName ?? 'Athlete'),
+        email: prev?.email ?? (demoMode ? 'demo@local' : user?.email ?? ''),
+        theme: prev?.theme ?? localTheme,
+        viewMode: prev?.viewMode ?? localViewMode,
+        seeded: prev?.seeded ?? false,
+        createdAt: prev?.createdAt ?? now,
+        updatedAt: now,
+        ...prev,
+        ...partial,
+      }));
+      if (user && !demoMode) await saveProfile(user.uid, partial);
+    },
+    [user, demoMode, localTheme, localViewMode],
+  );
+
+  const saveTrainingPlan = useCallback(
+    async (plan: TrainingPlan, isNew = false) => {
+      const id = plan.id || slugId('plan');
+      const full = { ...plan, id };
+      setTrainingPlans((prev) => {
+        const idx = prev.findIndex((p) => p.id === id);
+        const list = idx === -1 ? [...prev, full] : prev.map((p) => (p.id === id ? full : p));
+        return list.sort((a, b) => a.order - b.order);
+      });
+      if (user && !demoMode) await repoUpsertTrainingPlan(user.uid, full, isNew);
+    },
+    [user, demoMode],
+  );
+
+  const deleteTrainingPlan = useCallback(
+    async (id: string) => {
+      setTrainingPlans((prev) => prev.filter((p) => p.id !== id));
+      if (user && !demoMode) await repoDeleteTrainingPlan(user.uid, id);
     },
     [user, demoMode],
   );
@@ -653,6 +722,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       version: 1,
       exportedAt: new Date().toISOString(),
       profile: profile ?? undefined,
+      trainingPlans,
       phases,
       habits,
       dailyLogs,
@@ -660,7 +730,20 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       workoutTemplates,
       workoutSessions,
     };
-  }, [profile, phases, habits, dailyLogs, dayStatusList, workoutTemplates, workoutSessions]);
+  }, [profile, trainingPlans, phases, habits, dailyLogs, dayStatusList, workoutTemplates, workoutSessions]);
+
+  const maxHr = profile?.maxHr ?? DEFAULT_MAX_HR;
+  const restingHr = profile?.restingHr ?? null;
+  const ftpWatts = profile?.ftpWatts ?? DEFAULT_FTP_WATTS;
+  const hrZones = useMemo(
+    () => (profile?.hrZones && profile.hrZones.length > 0 ? profile.hrZones : buildDefaultHrZones(maxHr)),
+    [profile?.hrZones, maxHr],
+  );
+  const powerZones = useMemo(
+    () => (profile?.powerZones && profile.powerZones.length > 0 ? profile.powerZones : buildDefaultPowerZones(ftpWatts)),
+    [profile?.powerZones, ftpWatts],
+  );
+  const activePlanId = profile?.activePlanId ?? null;
 
   const value: AppDataContextValue = {
     isFirebaseConfigured,
@@ -679,6 +762,13 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     viewMode,
     syncState,
     dataLoaded,
+    trainingPlans,
+    activePlanId,
+    hrZones,
+    powerZones,
+    maxHr,
+    restingHr,
+    ftpWatts,
     phases,
     habits,
     dailyLogs,
@@ -693,7 +783,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     signOut,
     setTheme,
     setViewMode,
+    updateProfileSettings,
     seedSamplePhase1,
+    saveTrainingPlan,
+    deleteTrainingPlan,
     toggleHabitForDate,
     toggleWorkoutTemplateForDate,
     updateDailyNote,

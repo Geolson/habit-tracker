@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bike, Check, Dumbbell, Plus, StretchHorizontal, Trash2, X } from 'lucide-react';
 import type { ExerciseItem, WorkoutKind, WorkoutSession, WorkoutTemplate } from '../types/models';
+import { useAppData } from '../context/AppDataContext';
 import { slugId } from '../utils/dates';
 
 interface WorkoutLogModalProps {
@@ -20,6 +21,7 @@ export function WorkoutLogModal({
   onSave,
   onDelete,
 }: WorkoutLogModalProps) {
+  const { hrZones } = useAppData();
   const isEditing = Boolean(initialSession);
   const [kind, setKind] = useState<WorkoutKind>(
     initialSession?.kind ?? initialTemplate?.kind ?? 'cycling',
@@ -209,11 +211,11 @@ export function WorkoutLogModal({
                     className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
                     <option value="">Select…</option>
-                    <option value="Z1">Z1 Recovery</option>
-                    <option value="Z2">Z2 Endurance</option>
-                    <option value="Z3">Z3 Tempo</option>
-                    <option value="Z4">Z4 Threshold</option>
-                    <option value="Z5">Z5 VO2 Max</option>
+                    {hrZones.map((z) => (
+                      <option key={z.id} value={z.label}>
+                        {z.label} {z.name} ({z.min}–{z.max})
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <label className="block col-span-2 sm:col-span-2">

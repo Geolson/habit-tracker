@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
+  Activity,
   BarChart3,
   CheckCircle2,
   Cloud,
@@ -17,6 +18,7 @@ import { useAppData } from '../context/AppDataContext';
 const NAV_ITEMS = [
   { to: '/', label: 'Today', icon: CheckCircle2, end: true },
   { to: '/plan', label: 'Plan', icon: Layers, end: false },
+  { to: '/activities', label: 'Activities', icon: Activity, end: false },
   { to: '/progress', label: 'Progress', icon: BarChart3, end: false },
   { to: '/settings', label: 'Settings', icon: Settings, end: false },
 ];
@@ -144,7 +146,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Fixed Bottom Navigation */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 safe-bottom">
-        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto">
+        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}

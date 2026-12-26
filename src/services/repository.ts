@@ -15,6 +15,7 @@ import type {
   DayStatusType,
   Habit,
   Phase,
+  TrainingPlan,
   UserProfile,
   WorkoutSession,
   WorkoutTemplate,
@@ -142,6 +143,26 @@ export async function seedSamplePhase1(userId: string): Promise<void> {
   await batch.commit();
 }
 
+// --- Training Plans ---
+export async function upsertTrainingPlan(
+  userId: string,
+  plan: TrainingPlan,
+  isNew = false,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const { id, createdAt, ...rest } = plan;
+  const payload = cleanPayload({
+    ...rest,
+    ...(isNew ? { createdAt: createdAt || now } : {}),
+    updatedAt: now,
+  });
+  await setDoc(userDoc(userId, 'trainingPlans', id), payload, { merge: !isNew });
+}
+
+export async function deleteTrainingPlan(userId: string, id: string): Promise<void> {
+  await deleteDoc(userDoc(userId, 'trainingPlans', id));
+}
+
 // --- Phases ---
 export async function upsertPhase(userId: string, phase: Phase, isNew = false): Promise<void> {
   const now = new Date().toISOString();
@@ -249,6 +270,7 @@ export interface BatchOp {
   type: 'set' | 'delete';
   col:
     | 'profile'
+    | 'trainingPlans'
     | 'phases'
     | 'habits'
     | 'dailyLogs'

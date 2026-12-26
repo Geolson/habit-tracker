@@ -68,6 +68,7 @@ export default defineConfig({
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
           charts: ['recharts'],
           spreadsheet: ['xlsx', 'papaparse'],
+          fitsdk: ['@garmin/fitsdk', 'jszip'],
         },
       },
     },

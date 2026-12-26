@@ -24,12 +24,31 @@ rules_version = '2';
 //   - theme: string (optional, enum: ['light', 'dark', 'system'])
 //   - viewMode: string (optional, enum: ['simple', 'detailed'])
 //   - seeded: bool (optional)
+//   - activePlanId: string | null (optional, 1..128 chars)
+//   - maxHr: number | null (optional, 100..240)
+//   - restingHr: number | null (optional, 25..120)
+//   - ftpWatts: number | null (optional, 50..800)
+//   - hrZones: list | null (optional, max 12 items)
+//   - powerZones: list | null (optional, max 12 items)
 //   - createdAt: timestamp | ISO string (optional, immutable once set)
 //   - updatedAt: timestamp | ISO string (optional)
+//
+// Subcollection: /users/{userId}/trainingPlans/{planId}
+// Fields:
+//   - name: string (required, 1..120 chars)
+//   - order: number (required, -1000..100000)
+//   - archived: bool (required)
+//   - description: string | null (optional, 0..1000 chars)
+//   - startDate: string | null (optional, YYYY-MM-DD)
+//   - endDate: string | null (optional, YYYY-MM-DD)
+//   - createdAt: timestamp | ISO string (required, immutable on update)
+//   - updatedAt: timestamp | ISO string (required)
 //
 // Subcollection: /users/{userId}/phases/{phaseId}
 // Fields:
 //   - name: string (required, 1..120 chars)
+//   - planId: string | null (optional, 1..128 chars)
+//   - focusZone: string | null (optional, 0..40 chars)
 //   - order: number (required, -1000..100000)
 //   - startDate: string (required, YYYY-MM-DD)
 //   - endDate: string | null (optional, YYYY-MM-DD)
@@ -41,6 +60,7 @@ rules_version = '2';
 // Subcollection: /users/{userId}/habits/{habitId}
 // Fields:
 //   - title: string (required, 1..160 chars)
+//   - planId: string | null (optional, 1..128 chars)
 //   - phaseId: string | null (optional, 1..128 chars)
 //   - category: string | null (optional, 0..80 chars)
 //   - targetDays: list | null (optional, max 7 items, valid weekday ints/strings)
@@ -71,7 +91,9 @@ rules_version = '2';
 // Fields:
 //   - title: string (required, 1..160 chars)
 //   - kind: string (required, enum: ['cycling', 'strength', 'mobility'])
+//   - planId: string | null (optional, 1..128 chars)
 //   - phaseId: string | null (optional, 1..128 chars)
+//   - targetZone: string | null (optional, 0..40 chars)
 //   - defaultDurationMin: number | null (optional, 0..1440)
 //   - defaultRideType: string | null (optional, 0..80 chars)
 //   - scheduledDays: list | null (optional, max 7 items, valid weekday ints/strings)
@@ -92,6 +114,11 @@ rules_version = '2';
 //   - distanceKm: number | null (optional, 0..1000)
 //   - avgHr: number | null (optional, 0..260)
 //   - hrZone: string | null (optional, 0..40 chars)
+//   - avgCadence: number | null (optional, 0..250)
+//   - avgPower: number | null (optional, 0..2500)
+//   - avgSpeedKmh: number | null (optional, 0..150)
+//   - totalAscentM: number | null (optional, 0..30000)
+//   - sourceFile: string | null (optional, 0..200 chars)
 //   - rpe: number | null (optional, 1..10)
 //   - rideType: string | null (optional, 0..80 chars)
 //   - exercises: list | null (optional, max 100 items)
@@ -264,15 +291,41 @@ service cloud.firestore {
     function isValidProfile(data) {
       return hasOnlyAllowedFields([
           'displayName', 'email', 'theme', 'viewMode',
-          'seeded', 'createdAt', 'updatedAt'
+          'seeded', 'activePlanId', 'maxHr', 'restingHr',
+          'ftpWatts', 'hrZones', 'powerZones',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidOptionalNullableString(data, 'displayName', 0, 100) &&
         isValidOptionalNullableEmail(data, 'email') &&
         (!('theme' in data) || data.theme in ['light', 'dark', 'system']) &&
         (!('viewMode' in data) || data.viewMode in ['simple', 'detailed']) &&
         (!('seeded' in data) || data.seeded is bool) &&
+        isValidOptionalNullableString(data, 'activePlanId', 1, 128) &&
+        isValidOptionalNullableNumber(data, 'maxHr', 100, 240) &&
+        isValidOptionalNullableNumber(data, 'restingHr', 25, 120) &&
+        isValidOptionalNullableNumber(data, 'ftpWatts', 50, 800) &&
+        isValidOptionalNullableList(data, 'hrZones', 12) &&
+        isValidOptionalNullableList(data, 'powerZones', 12) &&
         isValidOptionalTimestamp(data, 'createdAt') &&
         isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidTrainingPlan(data) {
+      return hasRequiredFields([
+          'name', 'order', 'archived', 'createdAt', 'updatedAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'name', 'order', 'archived', 'description',
+          'startDate', 'endDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 120) &&
+        isValidNumberRange(data.order, -1000, 100000) &&
+        data.archived is bool &&
+        isValidOptionalNullableString(data, 'description', 0, 1000) &&
+        isValidOptionalNullableYmdDate(data, 'startDate') &&
+        isValidOptionalNullableYmdDate(data, 'endDate') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
     }
 
     function isValidPhase(data) {
@@ -280,10 +333,12 @@ service cloud.firestore {
           'name', 'order', 'startDate', 'archived', 'createdAt', 'updatedAt'
         ]) &&
         hasOnlyAllowedFields([
-          'name', 'order', 'startDate', 'endDate', 'description',
-          'archived', 'createdAt', 'updatedAt'
+          'name', 'planId', 'focusZone', 'order', 'startDate', 'endDate',
+          'description', 'archived', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.name, 1, 120) &&
+        isValidOptionalNullableString(data, 'planId', 1, 128) &&
+        isValidOptionalNullableString(data, 'focusZone', 0, 40) &&
         isValidNumberRange(data.order, -1000, 100000) &&
         isValidYmdDate(data.startDate) &&
         isValidOptionalNullableYmdDate(data, 'endDate') &&
@@ -298,10 +353,11 @@ service cloud.firestore {
           'title', 'order', 'archived', 'createdAt', 'updatedAt'
         ]) &&
         hasOnlyAllowedFields([
-          'title', 'phaseId', 'category', 'targetDays', 'order',
+          'title', 'planId', 'phaseId', 'category', 'targetDays', 'order',
           'archived', 'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.title, 1, 160) &&
+        isValidOptionalNullableString(data, 'planId', 1, 128) &&
         isValidOptionalNullableString(data, 'phaseId', 1, 128) &&
         isValidOptionalNullableString(data, 'category', 0, 80) &&
         isValidOptionalNullableDayList(data, 'targetDays') &&
@@ -349,13 +405,15 @@ service cloud.firestore {
           'title', 'kind', 'order', 'archived', 'createdAt', 'updatedAt'
         ]) &&
         hasOnlyAllowedFields([
-          'title', 'kind', 'phaseId', 'defaultDurationMin',
-          'defaultRideType', 'scheduledDays', 'exercises',
-          'order', 'archived', 'notes', 'createdAt', 'updatedAt'
+          'title', 'kind', 'planId', 'phaseId', 'targetZone',
+          'defaultDurationMin', 'defaultRideType', 'scheduledDays',
+          'exercises', 'order', 'archived', 'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidString(data.title, 1, 160) &&
         data.kind in ['cycling', 'strength', 'mobility'] &&
+        isValidOptionalNullableString(data, 'planId', 1, 128) &&
         isValidOptionalNullableString(data, 'phaseId', 1, 128) &&
+        isValidOptionalNullableString(data, 'targetZone', 0, 40) &&
         isValidOptionalNullableNumber(data, 'defaultDurationMin', 0, 1440) &&
         isValidOptionalNullableString(data, 'defaultRideType', 0, 80) &&
         isValidOptionalNullableDayList(data, 'scheduledDays') &&
@@ -373,7 +431,8 @@ service cloud.firestore {
         ]) &&
         hasOnlyAllowedFields([
           'date', 'templateId', 'kind', 'title', 'durationMin',
-          'distanceKm', 'avgHr', 'hrZone', 'rpe', 'rideType',
+          'distanceKm', 'avgHr', 'hrZone', 'avgCadence', 'avgPower',
+          'avgSpeedKmh', 'totalAscentM', 'sourceFile', 'rpe', 'rideType',
           'exercises', 'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidYmdDate(data.date) &&
@@ -384,6 +443,11 @@ service cloud.firestore {
         isValidOptionalNullableNumber(data, 'distanceKm', 0, 1000) &&
         isValidOptionalNullableNumber(data, 'avgHr', 0, 260) &&
         isValidOptionalNullableString(data, 'hrZone', 0, 40) &&
+        isValidOptionalNullableNumber(data, 'avgCadence', 0, 250) &&
+        isValidOptionalNullableNumber(data, 'avgPower', 0, 2500) &&
+        isValidOptionalNullableNumber(data, 'avgSpeedKmh', 0, 150) &&
+        isValidOptionalNullableNumber(data, 'totalAscentM', 0, 30000) &&
+        isValidOptionalNullableString(data, 'sourceFile', 0, 200) &&
         isValidOptionalNullableNumber(data, 'rpe', 1, 10) &&
         isValidOptionalNullableString(data, 'rideType', 0, 80) &&
         isValidOptionalNullableList(data, 'exercises', 100) &&
@@ -404,6 +468,16 @@ service cloud.firestore {
           isValidProfile(request.resource.data);
         allow update: if isOwner(userId) &&
           isValidProfile(request.resource.data) &&
+          createdAtImmutable();
+        allow delete: if isOwner(userId);
+      }
+
+      match /trainingPlans/{planId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidTrainingPlan(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidTrainingPlan(request.resource.data) &&
           createdAtImmutable();
         allow delete: if isOwner(userId);
       }

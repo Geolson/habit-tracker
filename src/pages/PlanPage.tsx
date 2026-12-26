@@ -12,14 +12,21 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
-import type { Habit, Phase, WorkoutKind, WorkoutTemplate } from '../types/models';
+import { ZonesEditor } from '../components/ZonesEditor';
+import type { Habit, Phase, TrainingPlan, WorkoutKind, WorkoutTemplate } from '../types/models';
 import { DAY_SHORT, slugId, todayKey } from '../utils/dates';
 
 export function PlanPage() {
   const {
+    trainingPlans,
+    activePlanId,
+    hrZones,
     phases,
     habits,
     workoutTemplates,
+    saveTrainingPlan,
+    deleteTrainingPlan,
+    updateProfileSettings,
     savePhase,
     deletePhase,
     saveHabit,
@@ -28,18 +35,29 @@ export function PlanPage() {
     deleteWorkoutTemplate,
   } = useAppData();
 
-  const [tab, setTab] = useState<'phases' | 'habits' | 'workouts'>('phases');
+  const [tab, setTab] = useState<'plans' | 'phases' | 'habits' | 'workouts' | 'zones'>('phases');
   const [showArchived, setShowArchived] = useState(false);
+
+  // Plan form state
+  const [editingPlan, setEditingPlan] = useState<TrainingPlan | null>(null);
+  const [planName, setPlanName] = useState('');
+  const [planStart, setPlanStart] = useState(todayKey());
+  const [planEnd, setPlanEnd] = useState('');
+  const [planDesc, setPlanDesc] = useState('');
 
   // Phase form state
   const [editingPhase, setEditingPhase] = useState<Phase | null>(null);
   const [phaseName, setPhaseName] = useState('');
+  const [phasePlanId, setPhasePlanId] = useState('');
+  const [phaseFocusZone, setPhaseFocusZone] = useState('');
   const [phaseStart, setPhaseStart] = useState(todayKey());
+  const [phaseEnd, setPhaseEnd] = useState('');
   const [phaseDesc, setPhaseDesc] = useState('');
 
   // Habit form state
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [habitTitle, setHabitTitle] = useState('');
+  const [habitPlanId, setHabitPlanId] = useState('');
   const [habitPhaseId, setHabitPhaseId] = useState('');
   const [habitCategory, setHabitCategory] = useState('');
   const [habitDays, setHabitDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
@@ -51,9 +69,15 @@ export function PlanPage() {
   const [tplKind, setTplKind] = useState<WorkoutKind>('cycling');
   const [tplDuration, setTplDuration] = useState('45');
   const [tplRideType, setTplRideType] = useState('');
+  const [tplTargetZone, setTplTargetZone] = useState('');
   const [tplDays, setTplDays] = useState<number[]>([2, 4, 6]);
   const [tplPhaseId, setTplPhaseId] = useState('');
+  const [tplPlanId, setTplPlanId] = useState('');
 
+  const filteredPlans = useMemo(
+    () => trainingPlans.filter((p) => (showArchived ? true : !p.archived)),
+    [trainingPlans, showArchived],
+  );
   const filteredPhases = useMemo(
     () => phases.filter((p) => (showArchived ? true : !p.archived)),
     [phases, showArchived],
@@ -72,10 +96,46 @@ export function PlanPage() {
     else setter([...days, day].sort((a, b) => a - b));
   };
 
+  // --- Plans ---
+  const resetPlanForm = () => {
+    setEditingPlan(null);
+    setPlanName('');
+    setPlanStart(todayKey());
+    setPlanEnd('');
+    setPlanDesc('');
+  };
+
+  const handleSavePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!planName.trim()) return;
+    const now = new Date().toISOString();
+    const id = editingPlan?.id ?? slugId('plan');
+    await saveTrainingPlan(
+      {
+        id,
+        name: planName.trim(),
+        description: planDesc.trim(),
+        startDate: planStart || null,
+        endDate: planEnd || null,
+        order: editingPlan?.order ?? trainingPlans.reduce((m, p) => Math.max(m, p.order), 0) + 1,
+        archived: editingPlan?.archived ?? false,
+        createdAt: editingPlan?.createdAt ?? now,
+        updatedAt: now,
+      },
+      !editingPlan,
+    );
+    if (!activePlanId) await updateProfileSettings({ activePlanId: id });
+    resetPlanForm();
+  };
+
+  // --- Phases ---
   const resetPhaseForm = () => {
     setEditingPhase(null);
     setPhaseName('');
+    setPhasePlanId('');
+    setPhaseFocusZone('');
     setPhaseStart(todayKey());
+    setPhaseEnd('');
     setPhaseDesc('');
   };
 
@@ -86,9 +146,12 @@ export function PlanPage() {
     await savePhase(
       {
         id: editingPhase?.id ?? slugId('phase'),
+        planId: phasePlanId || activePlanId || null,
         name: phaseName.trim(),
         order: editingPhase?.order ?? phases.reduce((m, p) => Math.max(m, p.order), 0) + 1,
         startDate: phaseStart,
+        endDate: phaseEnd || null,
+        focusZone: phaseFocusZone || null,
         description: phaseDesc.trim(),
         archived: editingPhase?.archived ?? false,
         createdAt: editingPhase?.createdAt ?? now,
@@ -99,9 +162,19 @@ export function PlanPage() {
     resetPhaseForm();
   };
 
+  const movePhaseOrder = async (phase: Phase, direction: -1 | 1) => {
+    const idx = filteredPhases.findIndex((p) => p.id === phase.id);
+    const swap = filteredPhases[idx + direction];
+    if (!swap) return;
+    await savePhase({ ...phase, order: swap.order });
+    await savePhase({ ...swap, order: phase.order });
+  };
+
+  // --- Habits ---
   const resetHabitForm = () => {
     setEditingHabit(null);
     setHabitTitle('');
+    setHabitPlanId('');
     setHabitPhaseId('');
     setHabitCategory('');
     setHabitDays([0, 1, 2, 3, 4, 5, 6]);
@@ -115,6 +188,7 @@ export function PlanPage() {
     await saveHabit(
       {
         id: editingHabit?.id ?? slugId('habit'),
+        planId: habitPlanId || null,
         title: habitTitle.trim(),
         phaseId: habitPhaseId || null,
         category: habitCategory.trim(),
@@ -138,14 +212,17 @@ export function PlanPage() {
     await saveHabit({ ...swap, order: habit.order });
   };
 
+  // --- Workout Templates ---
   const resetTplForm = () => {
     setEditingTpl(null);
     setTplTitle('');
     setTplKind('cycling');
     setTplDuration('45');
     setTplRideType('');
+    setTplTargetZone('');
     setTplDays([2, 4, 6]);
     setTplPhaseId('');
+    setTplPlanId('');
   };
 
   const handleSaveTpl = async (e: React.FormEvent) => {
@@ -155,11 +232,13 @@ export function PlanPage() {
     await saveWorkoutTemplate(
       {
         id: editingTpl?.id ?? slugId('tpl'),
+        planId: tplPlanId || null,
         title: tplTitle.trim(),
         kind: tplKind,
         phaseId: tplPhaseId || null,
         defaultDurationMin: tplDuration ? Number(tplDuration) : null,
         defaultRideType: tplKind === 'cycling' ? tplRideType.trim() || null : null,
+        targetZone: tplTargetZone || null,
         scheduledDays: tplDays,
         exercises: editingTpl?.exercises ?? [],
         order: editingTpl?.order ?? workoutTemplates.reduce((m, t) => Math.max(m, t.order), 0) + 1,
@@ -176,36 +255,40 @@ export function PlanPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Plan</h1>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Plan &amp; Zones</h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Organize training into calm, editable phases, habits, and workout templates.
+            Create multiple training plans, phased blocks, habits, workout templates, and custom HR/power zones.
           </p>
         </div>
-        <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(e) => setShowArchived(e.target.checked)}
-            className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-          />
-          Show archived
-        </label>
+        {tab !== 'zones' && (
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            />
+            Show archived
+          </label>
+        )}
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-md">
+      <div className="flex overflow-x-auto gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         {(
           [
+            { id: 'plans', label: `Plans (${filteredPlans.length})` },
             { id: 'phases', label: `Phases (${filteredPhases.length})` },
             { id: 'habits', label: `Habits (${filteredHabits.length})` },
             { id: 'workouts', label: `Workouts (${filteredTemplates.length})` },
+            { id: 'zones', label: `Zones (${hrZones.length})` },
           ] as const
         ).map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`flex-1 py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
+            className={`flex-1 whitespace-nowrap py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
               tab === t.id
                 ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
@@ -215,6 +298,155 @@ export function PlanPage() {
           </button>
         ))}
       </div>
+
+      {/* Plans Tab */}
+      {tab === 'plans' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <form
+            onSubmit={handleSavePlan}
+            className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-soft"
+          >
+            <h2 className="text-sm font-semibold">
+              {editingPlan ? 'Edit Training Plan' : 'Add Training Plan'}
+            </h2>
+            <input
+              type="text"
+              required
+              value={planName}
+              onChange={(e) => setPlanName(e.target.value)}
+              placeholder="e.g., Gran Fondo Prep 2027"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-xs text-slate-500">Start Date</span>
+                <input
+                  type="date"
+                  value={planStart}
+                  onChange={(e) => setPlanStart(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-slate-500">End Date (opt.)</span>
+                <input
+                  type="date"
+                  value={planEnd}
+                  onChange={(e) => setPlanEnd(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                />
+              </label>
+            </div>
+            <textarea
+              rows={2}
+              value={planDesc}
+              onChange={(e) => setPlanDesc(e.target.value)}
+              placeholder="Goal or training focus for this plan…"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm resize-none"
+            />
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="flex-1 py-2 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                {editingPlan ? 'Update Plan' : 'Add Plan'}
+              </button>
+              {editingPlan && (
+                <button
+                  type="button"
+                  onClick={resetPlanForm}
+                  className="px-3 py-2 rounded-xl text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 space-y-2.5">
+            {filteredPlans.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500">
+                No training plans created yet. Add one to group phases across seasons or goals.
+              </div>
+            ) : (
+              filteredPlans.map((p) => {
+                const isActive = activePlanId === p.id;
+                const phaseCount = phases.filter((ph) => ph.planId === p.id && !ph.archived).length;
+                return (
+                  <div
+                    key={p.id}
+                    className={`bg-white dark:bg-slate-900 rounded-2xl border p-4 flex items-start justify-between gap-3 ${
+                      isActive
+                        ? 'border-brand-500 ring-1 ring-brand-500/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    } ${p.archived ? 'opacity-60' : ''}`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="font-semibold text-sm flex flex-wrap items-center gap-2">
+                        {p.name}
+                        {isActive && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-100 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {p.startDate ?? 'No start date'}
+                        {p.endDate ? ` → ${p.endDate}` : ''} · {phaseCount} phase{phaseCount === 1 ? '' : 's'}
+                      </div>
+                      {p.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300">{p.description}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {!isActive && !p.archived && (
+                        <button
+                          type="button"
+                          onClick={() => updateProfileSettings({ activePlanId: p.id })}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-brand-50 dark:hover:bg-brand-500/20 hover:text-brand-700"
+                        >
+                          Set Active
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPlan(p);
+                          setPlanName(p.name);
+                          setPlanStart(p.startDate ?? todayKey());
+                          setPlanEnd(p.endDate ?? '');
+                          setPlanDesc(p.description ?? '');
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        aria-label="Edit plan"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveTrainingPlan({ ...p, archived: !p.archived })}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        aria-label="Archive plan"
+                      >
+                        {p.archived ? <RotateCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTrainingPlan(p.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500"
+                        aria-label="Delete plan"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Phases Tab */}
       {tab === 'phases' && (
@@ -232,18 +464,55 @@ export function PlanPage() {
               value={phaseName}
               onChange={(e) => setPhaseName(e.target.value)}
               placeholder="e.g., Phase 2: Build"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
             />
-            <label className="block">
-              <span className="text-xs text-slate-500">Start Date</span>
-              <input
-                type="date"
-                required
-                value={phaseStart}
-                onChange={(e) => setPhaseStart(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={phasePlanId}
+                onChange={(e) => setPhasePlanId(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+              >
+                <option value="">Default plan</option>
+                {trainingPlans.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {pl.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={phaseFocusZone}
+                onChange={(e) => setPhaseFocusZone(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+              >
+                <option value="">Focus zone (opt.)</option>
+                {hrZones.map((z) => (
+                  <option key={z.id} value={z.label}>
+                    {z.label} · {z.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-xs text-slate-500">Start Date</span>
+                <input
+                  type="date"
+                  required
+                  value={phaseStart}
+                  onChange={(e) => setPhaseStart(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs text-slate-500">End Date (opt.)</span>
+                <input
+                  type="date"
+                  value={phaseEnd}
+                  onChange={(e) => setPhaseEnd(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+                />
+              </label>
+            </div>
             <textarea
               rows={2}
               value={phaseDesc}
@@ -277,62 +546,92 @@ export function PlanPage() {
                 No phases created yet.
               </div>
             ) : (
-              filteredPhases.map((p) => (
-                <div
-                  key={p.id}
-                  className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex items-start justify-between gap-3 ${
-                    p.archived ? 'opacity-60' : ''
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-sm flex items-center gap-2">
-                      {p.name}
-                      {p.archived && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">
-                          Archived
-                        </span>
+              filteredPhases.map((p, idx) => {
+                const plan = trainingPlans.find((pl) => pl.id === p.planId);
+                return (
+                  <div
+                    key={p.id}
+                    className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex items-start justify-between gap-3 ${
+                      p.archived ? 'opacity-60' : ''
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm flex flex-wrap items-center gap-2">
+                        {p.name}
+                        {p.focusZone && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 font-semibold">
+                            {p.focusZone}
+                          </span>
+                        )}
+                        {p.archived && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">
+                            Archived
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {plan ? `${plan.name} · ` : ''}Starts {p.startDate}
+                        {p.endDate ? ` → ${p.endDate}` : ''}
+                      </div>
+                      {p.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{p.description}</p>
                       )}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Starts {p.startDate}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => movePhaseOrder(p, -1)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                        aria-label="Move up"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === filteredPhases.length - 1}
+                        onClick={() => movePhaseOrder(p, 1)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                        aria-label="Move down"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPhase(p);
+                          setPhaseName(p.name);
+                          setPhasePlanId(p.planId ?? '');
+                          setPhaseFocusZone(p.focusZone ?? '');
+                          setPhaseStart(p.startDate);
+                          setPhaseEnd(p.endDate ?? '');
+                          setPhaseDesc(p.description ?? '');
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        aria-label="Edit phase"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => savePhase({ ...p, archived: !p.archived })}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        aria-label="Archive phase"
+                      >
+                        {p.archived ? <RotateCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deletePhase(p.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500"
+                        aria-label="Delete phase"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                    {p.description && (
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{p.description}</p>
-                    )}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingPhase(p);
-                        setPhaseName(p.name);
-                        setPhaseStart(p.startDate);
-                        setPhaseDesc(p.description ?? '');
-                      }}
-                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      aria-label="Edit phase"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => savePhase({ ...p, archived: !p.archived })}
-                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      aria-label={p.archived ? 'Restore phase' : 'Archive phase'}
-                    >
-                      {p.archived ? <RotateCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deletePhase(p.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                      aria-label="Delete phase"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -356,6 +655,18 @@ export function PlanPage() {
             />
             <div className="grid grid-cols-2 gap-2">
               <select
+                value={habitPlanId}
+                onChange={(e) => setHabitPlanId(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+              >
+                <option value="">All plans</option>
+                {trainingPlans.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {pl.name}
+                  </option>
+                ))}
+              </select>
+              <select
                 value={habitPhaseId}
                 onChange={(e) => setHabitPhaseId(e.target.value)}
                 className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
@@ -367,14 +678,14 @@ export function PlanPage() {
                   </option>
                 ))}
               </select>
-              <input
-                type="text"
-                value={habitCategory}
-                onChange={(e) => setHabitCategory(e.target.value)}
-                placeholder="Category"
-                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
-              />
             </div>
+            <input
+              type="text"
+              value={habitCategory}
+              onChange={(e) => setHabitCategory(e.target.value)}
+              placeholder="Category (e.g., Recovery, Mobility, Sleep)"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+            />
             <div>
               <span className="text-xs text-slate-500">Target Days</span>
               <div className="flex gap-1.5 mt-1.5">
@@ -460,6 +771,7 @@ export function PlanPage() {
                       onClick={() => {
                         setEditingHabit(h);
                         setHabitTitle(h.title);
+                        setHabitPlanId(h.planId ?? '');
                         setHabitPhaseId(h.phaseId ?? '');
                         setHabitCategory(h.category ?? '');
                         setHabitDays(h.targetDays ?? [0, 1, 2, 3, 4, 5, 6]);
@@ -474,7 +786,7 @@ export function PlanPage() {
                       type="button"
                       onClick={() => saveHabit({ ...h, archived: !h.archived })}
                       className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      aria-label={h.archived ? 'Restore habit' : 'Archive habit'}
+                      aria-label="Archive habit"
                     >
                       {h.archived ? <RotateCcw className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
                     </button>
@@ -530,6 +842,32 @@ export function PlanPage() {
                 placeholder="Minutes"
                 className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={tplTargetZone}
+                onChange={(e) => setTplTargetZone(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+              >
+                <option value="">Target zone (opt.)</option>
+                {hrZones.map((z) => (
+                  <option key={z.id} value={z.label}>
+                    {z.label} · {z.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={tplPlanId}
+                onChange={(e) => setTplPlanId(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
+              >
+                <option value="">All plans</option>
+                {trainingPlans.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {pl.name}
+                  </option>
+                ))}
+              </select>
             </div>
             {tplKind === 'cycling' && (
               <input
@@ -606,7 +944,14 @@ export function PlanPage() {
                       <Icon className="w-4 h-4 text-slate-600 dark:text-slate-300" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">{t.title}</div>
+                      <div className="text-sm font-medium truncate flex items-center gap-2">
+                        {t.title}
+                        {t.targetZone && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-50 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 font-semibold">
+                            {t.targetZone}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {t.kind}
                         {t.defaultDurationMin ? ` · ${t.defaultDurationMin} min` : ''}
@@ -623,8 +968,10 @@ export function PlanPage() {
                         setTplKind(t.kind);
                         setTplDuration(String(t.defaultDurationMin ?? ''));
                         setTplRideType(t.defaultRideType ?? '');
+                        setTplTargetZone(t.targetZone ?? '');
                         setTplDays(t.scheduledDays ?? []);
                         setTplPhaseId(t.phaseId ?? '');
+                        setTplPlanId(t.planId ?? '');
                       }}
                       className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                       aria-label="Edit template"
@@ -635,7 +982,7 @@ export function PlanPage() {
                       type="button"
                       onClick={() => saveWorkoutTemplate({ ...t, archived: !t.archived })}
                       className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      aria-label={t.archived ? 'Restore template' : 'Archive template'}
+                      aria-label="Archive template"
                     >
                       {t.archived ? <RotateCcw className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
                     </button>
@@ -654,6 +1001,9 @@ export function PlanPage() {
           </div>
         </div>
       )}
+
+      {/* Custom Zones Tab */}
+      {tab === 'zones' && <ZonesEditor />}
     </div>
   );
 }
