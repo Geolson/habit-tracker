@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Check, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 import type { ZoneDefinition } from '../types/models';
-import { buildDefaultHrZones, buildDefaultPowerZones } from '../utils/zones';
+import { buildCustomScreenshotHrZones, buildDefaultHrZones, buildDefaultPowerZones } from '../utils/zones';
+import { buildStructuredCyclingTemplates } from '../utils/sampleSeed';
 import { slugId } from '../utils/dates';
 
 const COLOR_SWATCHES = ['#94a3b8', '#10b981', '#38bdf8', '#f59e0b', '#f97316', '#ef4444', '#a855f7'];
 
 export function ZonesEditor() {
-  const { hrZones, powerZones, maxHr, restingHr, ftpWatts, updateProfileSettings } = useAppData();
+  const { hrZones, powerZones, maxHr, restingHr, ftpWatts, updateProfileSettings, saveWorkoutTemplate, phases } = useAppData();
 
   const [hrDraft, setHrDraft] = useState<ZoneDefinition[]>(hrZones);
   const [pwrDraft, setPwrDraft] = useState<ZoneDefinition[]>(powerZones);
@@ -73,8 +74,38 @@ export function ZonesEditor() {
     setTimeout(() => setSavedBanner(false), 2500);
   };
 
+  const applyPresetFromScreenshots = async () => {
+    const mHr = Math.min(240, Math.max(100, Number(maxHrInput) || 190));
+    const customZones = buildCustomScreenshotHrZones(mHr);
+    setHrDraft(customZones);
+    await updateProfileSettings({ maxHr: mHr, hrZones: customZones });
+    const phaseId = phases.find((p) => !p.archived)?.id ?? 'phase_1_foundation';
+    const templates = buildStructuredCyclingTemplates(phaseId);
+    for (const tpl of templates) {
+      await saveWorkoutTemplate(tpl, true);
+    }
+    setSavedBanner(true);
+    setTimeout(() => setSavedBanner(false), 3000);
+  };
+
   return (
     <div className="space-y-4">
+      <div className="rounded-2xl border border-brand-200 dark:border-brand-800/60 bg-brand-50/70 dark:bg-brand-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs text-brand-900 dark:text-brand-200">
+          <div className="font-semibold">Quick Preset: Your 4 Structured Rides &amp; Custom HR Bands</div>
+          <div className="opacity-85 mt-0.5">
+            Warm Up/Cool Down 90–141 • Easy Flush 135–152 • Main/Rolling Z2 142–156 bpm • Tue/Thu/Sat rides
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={applyPresetFromScreenshots}
+          className="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shrink-0"
+        >
+          Apply Zones &amp; 4 Rides
+        </button>
+      </div>
+
       {/* Thresholds Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-soft space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

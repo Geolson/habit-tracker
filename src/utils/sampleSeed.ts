@@ -1,6 +1,72 @@
 import type { Habit, Phase, WorkoutTemplate } from '../types/models';
 import { todayKey } from './dates';
 
+export function buildStructuredCyclingTemplates(phaseId = 'phase_1_foundation'): WorkoutTemplate[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'tpl_tue_weekday_z2',
+      title: 'Tue Weekday Z2 (60m)',
+      kind: 'cycling',
+      phaseId,
+      defaultDurationMin: 60,
+      defaultRideType: 'Weekday Z2',
+      targetZone: 'Z2',
+      scheduledDays: [2], // Tuesday
+      order: 1,
+      archived: false,
+      notes: 'Warm Up 10m (135–145 bpm) • Cycling 40m (142–156 bpm) • Cool Down 10m (90–141 bpm)',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'tpl_tue_rolling_z2',
+      title: 'Tue Rolling Z2 (75m)',
+      kind: 'cycling',
+      phaseId,
+      defaultDurationMin: 75,
+      defaultRideType: 'Rolling Z2',
+      targetZone: 'Z2',
+      scheduledDays: [2], // Tuesday
+      order: 2,
+      archived: false,
+      notes: 'Warm Up 10m (90–142 bpm) • Cycling 55m (142–156 bpm) • Cool Down 10m (90–141 bpm)',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'tpl_thu_easy_flush',
+      title: 'Thu Easy Flush (60m)',
+      kind: 'cycling',
+      phaseId,
+      defaultDurationMin: 60,
+      defaultRideType: 'Easy Flush',
+      targetZone: 'Easy Z2',
+      scheduledDays: [4], // Thursday
+      order: 3,
+      archived: false,
+      notes: 'Warm Up 10m (90–141 bpm) • Cycling 40m (135–152 bpm) • Cool Down 10m (90–141 bpm)',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'tpl_sat_long_z2',
+      title: 'Sat Long Z2 (135m)',
+      kind: 'cycling',
+      phaseId,
+      defaultDurationMin: 135,
+      defaultRideType: 'Long Z2',
+      targetZone: 'Z2',
+      scheduledDays: [6], // Saturday
+      order: 4,
+      archived: false,
+      notes: 'Warm Up 15m (135–145 bpm) • Cycling 105m (142–156 bpm) • Cool Down 15m (90–141 bpm)',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
 export function buildSamplePhase1Seed(): {
   phases: Phase[];
   habits: Habit[];
@@ -15,7 +81,8 @@ export function buildSamplePhase1Seed(): {
       name: 'Phase 1: Foundation',
       order: 1,
       startDate: today,
-      description: 'Keep it calm and consistent: build daily rhythm before adding volume.',
+      focusZone: 'Z2',
+      description: 'Keep it calm and consistent: build daily rhythm and Z2 aerobic base.',
       archived: false,
       createdAt: now,
       updatedAt: now,
@@ -72,20 +139,7 @@ export function buildSamplePhase1Seed(): {
   ];
 
   const workoutTemplates: WorkoutTemplate[] = [
-    {
-      id: 'tpl_zone2_ride',
-      title: 'Easy Zone 2 Ride',
-      kind: 'cycling',
-      phaseId: 'phase_1_foundation',
-      defaultDurationMin: 45,
-      defaultRideType: 'Zone 2 Endurance',
-      scheduledDays: [2, 4, 6],
-      order: 1,
-      archived: false,
-      notes: 'Conversational pace, smooth cadence (85–95 rpm).',
-      createdAt: now,
-      updatedAt: now,
-    },
+    ...buildStructuredCyclingTemplates('phase_1_foundation'),
     {
       id: 'tpl_strength_base',
       title: 'Foundation Strength A',
@@ -99,7 +153,7 @@ export function buildSamplePhase1Seed(): {
         { name: 'Push-Ups', sets: 3, reps: '12', load: 'BW', completed: false },
         { name: 'Dead Bug', sets: 2, reps: '10/side', load: 'BW', completed: false },
       ],
-      order: 2,
+      order: 5,
       archived: false,
       notes: 'Controlled tempo, leave 2 reps in reserve.',
       createdAt: now,

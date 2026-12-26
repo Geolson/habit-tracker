@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 import { FitActivityCharts } from '../components/FitActivityCharts';
+import { ConsolidatedFitReport } from '../components/ConsolidatedFitReport';
 import {
   getDatasetRows,
   parseFitFilesAndZips,
@@ -50,6 +51,7 @@ export function ActivitiesPage() {
 
   const [files, setFiles] = useState<ConvertedFitFile[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [viewTab, setViewTab] = useState<'single' | 'report'>('single');
   const [parsing, setParsing] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
@@ -80,6 +82,7 @@ export function ActivitiesPage() {
         return merged;
       });
       const okCount = parsed.filter((x) => x.status === 'ok').length;
+      if (okCount > 1) setViewTab('report');
       setBanner(`Parsed ${okCount} FIT activity file${okCount === 1 ? '' : 's'} client-side.`);
     } finally {
       setParsing(false);
@@ -231,8 +234,47 @@ export function ActivitiesPage() {
         </div>
       )}
 
-      {/* Parsed Files List + Selected Activity Detail */}
+      {/* View Switcher + Parsed Files List / Consolidated Report */}
       {files.length > 0 && (
+        <div className="flex gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-sm">
+          <button
+            type="button"
+            onClick={() => setViewTab('single')}
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+              viewTab === 'single'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Single Activity
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('report')}
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+              viewTab === 'report'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Consolidated Report ({files.filter((f) => f.status === 'ok').length})
+          </button>
+        </div>
+      )}
+
+      {files.length > 0 && viewTab === 'report' && (
+        <ConsolidatedFitReport
+          files={files}
+          hrZones={hrZones}
+          powerZones={powerZones}
+          onSelectActivity={(id) => {
+            setSelectedId(id);
+            setViewTab('single');
+          }}
+        />
+      )}
+
+      {files.length > 0 && viewTab === 'single' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* File List */}
           <div className="lg:col-span-4 space-y-2">
