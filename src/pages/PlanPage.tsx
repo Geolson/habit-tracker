@@ -6,7 +6,9 @@ import {
   Bike,
   Dumbbell,
   Edit3,
+  Loader2,
   Plus,
+  RefreshCw,
   RotateCcw,
   StretchHorizontal,
   Trash2,
@@ -17,6 +19,7 @@ import type { Habit, Phase, TrainingPlan, WorkoutKind, WorkoutTemplate } from '.
 import { DAY_SHORT, slugId, todayKey } from '../utils/dates';
 import { buildFullCalendarSyncPreset, buildPhase2BuildPreset } from '../utils/sampleSeed';
 import { buildCustomScreenshotHrZones } from '../utils/zones';
+import { fetchActivityEventsFromCalendar, type CalendarSyncResult } from '../services/calendarSync';
 
 export function PlanPage() {
   const {
@@ -36,11 +39,58 @@ export function PlanPage() {
     deleteHabit,
     saveWorkoutTemplate,
     deleteWorkoutTemplate,
+    saveWorkoutSession,
+    workoutSessions,
   } = useAppData();
 
   const [tab, setTab] = useState<'plans' | 'phases' | 'habits' | 'workouts' | 'zones'>('phases');
   const [showArchived, setShowArchived] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
+  const [syncError, setSyncError] = useState('');
+  const [syncingLive, setSyncingLive] = useState(false);
+  const [includeTravelDays, setIncludeTravelDays] = useState(true);
+  const [lastSyncPreview, setLastSyncPreview] = useState<CalendarSyncResult | null>(null);
+
+  const handleLiveCalendarSync = async () => {
+    setSyncingLive(true);
+    setSyncError('');
+    setSyncMessage('');
+    try {
+      const start = new Date('2026-12-20T00:00:00+05:30');
+      const end = new Date();
+      end.setDate(end.getDate() + 90);
+
+      const res = await fetchActivityEventsFromCalendar({
+        timeMinIso: start.toISOString(),
+        timeMaxIso: end.toISOString(),
+        includeTravelDays,
+        hrZones,
+      });
+
+      const existingIds = new Set(workoutSessions.map((s) => s.id));
+      let added = 0;
+      let updated = 0;
+
+      for (const w of res.workouts) {
+        const isNew = !existingIds.has(w.id);
+        await saveWorkoutSession(w, isNew);
+        if (isNew) added++;
+        else updated++;
+      }
+      for (const st of res.dayStatuses) {
+        await updateDayStatus(st.date, st.status, st.note);
+      }
+
+      setLastSyncPreview(res);
+      setSyncMessage(
+        `Live sync done: ${added} added, ${updated} updated, ${res.dayStatuses.length} travel/event day(s). Ignored ${res.skippedCount} non-activity event(s).`,
+      );
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Live calendar sync failed.');
+    } finally {
+      setSyncingLive(false);
+    }
+  };
 
   const handleSyncFullCalendar = async () => {
     const cal = buildFullCalendarSyncPreset();
@@ -294,28 +344,62 @@ export function PlanPage() {
         )}
       </div>
 
-      {/* Full Google Calendar Sync Banner */}
-      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-emerald-900 dark:text-emerald-200">
-          <div className="font-semibold">Sync Everything from Your Google Calendar (Phase 0–2)</div>
-          <div className="opacity-85 mt-0.5">
-            Dec 25 – Feb 13, 2027 • 3 Phases • 5 Daily Habits • 10 Cycling &amp; Strength Workouts • Custom HR Zones • Travel/Event Days
+      {/* Live Google Calendar Activity-Only Sync Banner */}
+      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/20 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-emerald-900 dark:text-emerald-200">
+            <div className="font-semibold">Live Google Calendar Activity Sync</div>
+            <div className="opacity-85 mt-0.5">
+              Pulls only training activities (rides, strength, flush, shakeouts{includeTravelDays ? ' + travel/trip days' : ''}) and skips unrelated personal events.
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={syncingLive}
+              onClick={handleLiveCalendarSync}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              {syncingLive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              {syncingLive ? 'Syncing…' : 'Sync Activities Now'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSyncFullCalendar}
+              className="px-3 py-2 rounded-xl border border-emerald-400/70 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-semibold hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40"
+            >
+              Apply Phase 0–2 Blueprint
+            </button>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleSyncFullCalendar}
-          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
-        >
-          Sync Calendar (Phase 0–2)
-        </button>
-      </div>
 
-      {syncMessage && (
-        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-200 font-medium">
-          {syncMessage}
-        </div>
-      )}
+        <label className="inline-flex items-center gap-2 text-[11px] text-emerald-900/80 dark:text-emerald-200/80 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeTravelDays}
+            onChange={(e) => setIncludeTravelDays(e.target.checked)}
+            className="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+          />
+          Also sync Travel &amp; Event days (train/flight/trip) to protect streaks
+        </label>
+
+        {syncError && (
+          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+            {syncError}
+          </div>
+        )}
+
+        {syncMessage && (
+          <div className="rounded-xl bg-white/80 dark:bg-slate-900/80 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200 font-medium space-y-1">
+            <div>{syncMessage}</div>
+            {lastSyncPreview && lastSyncPreview.skippedTitles.length > 0 && (
+              <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                Skipped unrelated: {lastSyncPreview.skippedTitles.slice(0, 5).join(', ')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Tabs */}
       <div className="flex overflow-x-auto gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
