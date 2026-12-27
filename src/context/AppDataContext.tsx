@@ -72,6 +72,10 @@ interface AppDataContextValue {
   viewMode: ViewMode;
   syncState: SyncState;
   dataLoaded: boolean;
+  sessionTimeoutMin: number;
+  setSessionTimeoutMin: (mins: number) => void;
+  sessionTimedOut: boolean;
+  clearSessionTimedOut: () => void;
 
   trainingPlans: TrainingPlan[];
   activePlanId: string | null;
@@ -206,6 +210,19 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [pendingWrites, setPendingWrites] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const [sessionTimeoutMin, setSessionTimeoutMinState] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('cadence_session_timeout_min'));
+    return Number.isFinite(saved) && saved >= 0 ? saved : 30;
+  });
+  const [sessionTimedOut, setSessionTimedOut] = useState(false);
+
+  const setSessionTimeoutMin = useCallback((mins: number) => {
+    setSessionTimeoutMinState(mins);
+    localStorage.setItem('cadence_session_timeout_min', String(mins));
+    localStorage.setItem('cadence_last_activity', String(Date.now()));
+  }, []);
+
+  const clearSessionTimedOut = useCallback(() => setSessionTimedOut(false), []);
 
   // Track browser connectivity
   useEffect(() => {
@@ -444,6 +461,57 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
     if (auth) await fbSignOut(auth);
   }, [demoMode, exitDemoMode]);
+
+  // Inactivity login timeout (checks across tab reloads / phone wakeups via localStorage)
+  useEffect(() => {
+    if (!user || demoMode || sessionTimeoutMin <= 0) return;
+
+    const ACTIVITY_KEY = 'cadence_last_activity';
+    const timeoutMs = sessionTimeoutMin * 60 * 1000;
+    let lastWrite = 0;
+
+    const markActive = () => {
+      const now = Date.now();
+      if (now - lastWrite > 15_000) {
+        lastWrite = now;
+        try {
+          localStorage.setItem(ACTIVITY_KEY, String(now));
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const checkTimeout = () => {
+      const raw = Number(localStorage.getItem(ACTIVITY_KEY) || '0');
+      if (raw > 0 && Date.now() - raw >= timeoutMs) {
+        setSessionTimedOut(true);
+        localStorage.removeItem(ACTIVITY_KEY);
+        void signOut();
+      }
+    };
+
+    // Initialize timestamp if missing; otherwise check immediately on mount
+    if (!localStorage.getItem(ACTIVITY_KEY)) {
+      localStorage.setItem(ACTIVITY_KEY, String(Date.now()));
+    } else {
+      checkTimeout();
+    }
+
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
+    events.forEach((ev) => window.addEventListener(ev, markActive, { passive: true }));
+    const timer = window.setInterval(checkTimeout, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkTimeout();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, markActive));
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, demoMode, sessionTimeoutMin, signOut]);
 
   const setTheme = useCallback(
     async (mode: ThemeMode) => {
@@ -808,6 +876,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     viewMode,
     syncState,
     dataLoaded,
+    sessionTimeoutMin,
+    setSessionTimeoutMin,
+    sessionTimedOut,
+    clearSessionTimedOut,
     trainingPlans,
     activePlanId,
     hrZones,

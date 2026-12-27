@@ -1,4 +1,4 @@
-import { LogOut, Moon, SlidersHorizontal, Sparkles, Sun, User } from 'lucide-react';
+import { LogOut, Moon, Shield, SlidersHorizontal, Sparkles, Sun, User } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 import { ImportExportCenter } from '../components/ImportExportCenter';
 
@@ -11,6 +11,8 @@ export function SettingsPage() {
     setTheme,
     viewMode,
     setViewMode,
+    sessionTimeoutMin,
+    setSessionTimeoutMin,
     signOut,
     seedSamplePhase1,
   } = useAppData();
@@ -72,6 +74,21 @@ export function SettingsPage() {
           >
             <Sparkles className="w-3.5 h-3.5" /> Seed Phase 1
           </button>
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <Shield className="w-4 h-4 text-slate-500" />
+            <span>Auto sign-out:</span>
+            <select
+              value={sessionTimeoutMin}
+              onChange={(e) => setSessionTimeoutMin(Number(e.target.value))}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs font-medium"
+            >
+              <option value={15}>15 min</option>
+              <option value={30}>30 min</option>
+              <option value={60}>1 hour</option>
+              <option value={240}>4 hours</option>
+              <option value={0}>Off</option>
+            </select>
+          </label>
         </section>
       </div>
 

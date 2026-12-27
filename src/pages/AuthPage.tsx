@@ -3,8 +3,15 @@ import { AlertCircle, CheckCircle2, Eye, Loader2 } from 'lucide-react';
 import { useAppData } from '../context/AppDataContext';
 
 export function AuthPage() {
-  const { isFirebaseConfigured, signInEmail, signUpEmail, signInGoogle, enterDemoMode } =
-    useAppData();
+  const {
+    isFirebaseConfigured,
+    signInEmail,
+    signUpEmail,
+    signInGoogle,
+    enterDemoMode,
+    sessionTimedOut,
+    clearSessionTimedOut,
+  } = useAppData();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -17,6 +24,7 @@ export function AuthPage() {
     setError('');
     setLoading(true);
     try {
+      clearSessionTimedOut();
       if (mode === 'signin') {
         await signInEmail(email.trim(), password);
       } else {
@@ -31,6 +39,7 @@ export function AuthPage() {
 
   const handleGoogle = async () => {
     setError('');
+    clearSessionTimedOut();
     setLoading(true);
     try {
       await signInGoogle();
@@ -78,6 +87,12 @@ export function AuthPage() {
                 <Eye className="w-4 h-4" />
                 Open Local Demo Mode
               </button>
+            </div>
+          )}
+
+          {sessionTimedOut && (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 p-3 text-xs text-amber-800 dark:text-amber-200">
+              You were automatically signed out due to inactivity to protect your account.
             </div>
           )}
 
