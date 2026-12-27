@@ -455,12 +455,28 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    try {
+      clearCalendarToken();
+      sessionStorage.clear();
+      localStorage.removeItem('cadence_last_activity');
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
+      }
+    } catch {
+      // non-fatal
+    }
+    clearInMemoryUserState();
     if (demoMode) {
       exitDemoMode();
       return;
     }
     if (auth) await fbSignOut(auth);
-  }, [demoMode, exitDemoMode]);
+  }, [demoMode, exitDemoMode, clearInMemoryUserState]);
 
   // Inactivity login timeout (checks across tab reloads / phone wakeups via localStorage)
   useEffect(() => {

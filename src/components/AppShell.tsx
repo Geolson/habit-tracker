@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
@@ -8,6 +8,7 @@ import {
   CloudOff,
   Layers,
   Loader2,
+  LogOut,
   Moon,
   Settings,
   SlidersHorizontal,
@@ -25,8 +26,36 @@ const NAV_ITEMS = [
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { syncState, theme, setTheme, viewMode, setViewMode, userDisplayName, demoMode } =
-    useAppData();
+  const {
+    syncState,
+    theme,
+    setTheme,
+    viewMode,
+    setViewMode,
+    userDisplayName,
+    userEmail,
+    demoMode,
+    signOut,
+  } = useAppData();
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const initials = (userDisplayName || 'A')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('');
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [menuOpen]);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex flex-col lg:flex-row">
@@ -80,19 +109,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </button>
 
-          <div className="flex items-center justify-between px-2">
-            <div className="min-w-0">
-              <div className="text-xs font-medium truncate">{userDisplayName}</div>
-              <SyncPill syncState={syncState} demoMode={demoMode} />
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-full bg-brand-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">{userDisplayName}</div>
+                <SyncPill syncState={syncState} demoMode={demoMode} />
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label="Toggle color theme"
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                aria-label="Toggle color theme"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                title={demoMode ? 'Exit Demo' : 'Sign out'}
+                aria-label={demoMode ? 'Exit Demo' : 'Sign out'}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -112,7 +157,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SyncPill syncState={syncState} demoMode={demoMode} />
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setViewMode(viewMode === 'simple' ? 'detailed' : 'simple')}
@@ -124,10 +169,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
               aria-label="Toggle color theme"
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((o) => !o)}
+                aria-label="Open profile menu"
+                className="w-8 h-8 rounded-full bg-brand-600 text-white text-xs font-bold flex items-center justify-center shrink-0"
+              >
+                {initials}
+              </button>
+              {menuOpen && (
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
+                  <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="text-xs font-semibold truncate">{userDisplayName}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {demoMode ? 'Local Demo Session' : userEmail}
+                    </div>
+                  </div>
+                  <Link
+                    to="/settings"
+                    onClick={() => setMenuOpen(false)}
+                    className="w-full px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                  >
+                    <Settings className="w-3.5 h-3.5" /> Profile &amp; Settings
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void signOut();
+                    }}
+                    className="w-full px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> {demoMode ? 'Exit Demo' : 'Sign out'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
