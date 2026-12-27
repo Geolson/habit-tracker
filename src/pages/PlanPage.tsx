@@ -17,8 +17,6 @@ import { useAppData } from '../context/AppDataContext';
 import { ZonesEditor } from '../components/ZonesEditor';
 import type { Habit, Phase, TrainingPlan, WorkoutKind, WorkoutTemplate } from '../types/models';
 import { DAY_SHORT, slugId, todayKey } from '../utils/dates';
-import { buildFullCalendarSyncPreset, buildPhase2BuildPreset } from '../utils/sampleSeed';
-import { buildCustomScreenshotHrZones } from '../utils/zones';
 import { fetchActivityEventsFromCalendar, type CalendarSyncResult } from '../services/calendarSync';
 
 export function PlanPage() {
@@ -90,39 +88,6 @@ export function PlanPage() {
     } finally {
       setSyncingLive(false);
     }
-  };
-
-  const handleSyncFullCalendar = async () => {
-    const cal = buildFullCalendarSyncPreset();
-
-    // Clean up old sample/overlapping templates so Tuesday shows ONLY 1 ride matching your calendar
-    const staleTemplateIds = [
-      'tpl_zone2_ride',
-      'tpl_strength_base',
-      'tpl_tue_weekday_z2',
-      'tpl_tue_rolling_z2',
-      'tpl_thu_easy_flush',
-      'tpl_sat_long_z2',
-    ];
-    for (const oldId of staleTemplateIds) {
-      if (workoutTemplates.some((t) => t.id === oldId)) {
-        await deleteWorkoutTemplate(oldId);
-      }
-    }
-
-    await saveTrainingPlan(cal.plan, true);
-    await updateProfileSettings({
-      activePlanId: cal.plan.id,
-      hrZones: buildCustomScreenshotHrZones(),
-    });
-    for (const ph of cal.phases) await savePhase(ph, true);
-    for (const h of cal.habits) await saveHabit(h, true);
-    for (const tpl of cal.workoutTemplates) await saveWorkoutTemplate(tpl, true);
-    for (const st of cal.dayStatusEntries) {
-      await updateDayStatus(st.date, st.status, st.note);
-    }
-    setSyncMessage('Cleaned old sample rides & synced Phase 0–2 from your Google Calendar (1 ride per day).');
-    setTimeout(() => setSyncMessage(''), 5000);
   };
 
   // Plan form state
@@ -379,13 +344,6 @@ export function PlanPage() {
               {syncingLive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
               {syncingLive ? 'Syncing…' : 'Sync Activities Now'}
             </button>
-            <button
-              type="button"
-              onClick={handleSyncFullCalendar}
-              className="px-3 py-2 rounded-xl border border-emerald-400/70 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-xs font-semibold hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40"
-            >
-              Apply Phase 0–2 Blueprint
-            </button>
           </div>
         </div>
 
@@ -595,27 +553,6 @@ export function PlanPage() {
       {/* Phases Tab */}
       {tab === 'phases' && (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-brand-200 dark:border-brand-800/60 bg-brand-50/70 dark:bg-brand-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-brand-900 dark:text-brand-200">
-              <div className="font-semibold">From Your Google Calendar: Phase 2: Build (W4–W6)</div>
-              <div className="opacity-85 mt-0.5">
-                Jan 25 – Feb 13, 2027 • Mon Strength A • Tue Rolling Z2 • Thu Easy Flush • Fri Upper B • Sat Long Z2
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={async () => {
-                const { phase, workoutTemplates: p2Templates } = buildPhase2BuildPreset(activePlanId);
-                await savePhase(phase, true);
-                for (const tpl of p2Templates) {
-                  await saveWorkoutTemplate(tpl, true);
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shrink-0"
-            >
-              Add Phase 2 Plan
-            </button>
-          </div>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <form
             onSubmit={handleSavePhase}
