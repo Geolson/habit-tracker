@@ -73,6 +73,15 @@ export function getCachedCalendarToken(): string | null {
   return null;
 }
 
+export function clearCalendarToken(): void {
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(EXPIRY_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function connectGoogleCalendar(): Promise<string> {
   if (!auth) throw new Error('Firebase Auth is not initialized.');
   const provider = new GoogleAuthProvider();

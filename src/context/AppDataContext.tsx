@@ -9,6 +9,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../services/firebase';
+import { clearCalendarToken } from '../services/calendarSync';
 import {
   deleteHabit as repoDeleteHabit,
   deletePhase as repoDeletePhase,
@@ -218,28 +219,73 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Auth listener
+  // Helper: refresh service worker & wipe sensitive transient caches on auth transitions
+  const refreshBrowserCache = useCallback(async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        // Drop any old non-workbox runtime caches so fresh data/assets load cleanly
+        await Promise.all(
+          keys
+            .filter((k) => !k.startsWith('workbox-precache-v2-'))
+            .map((k) => caches.delete(k).catch(() => false)),
+        );
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  const clearInMemoryUserState = useCallback(() => {
+    clearCalendarToken();
+    setProfile(null);
+    setTrainingPlans([]);
+    setPhases([]);
+    setHabits([]);
+    setDailyLogs([]);
+    setDayStatusList([]);
+    setWorkoutTemplates([]);
+    setWorkoutSessions([]);
+    setDataLoaded(false);
+  }, []);
+
+  // Auth listener (strict isolation + auto cache refresh on login/account switch)
   useEffect(() => {
     if (!auth) {
       setAuthLoading(false);
       return;
     }
+    let lastUid: string | null = null;
     return onAuthStateChanged(auth, (fbUser) => {
+      const nextUid = fbUser?.uid ?? null;
+      if (lastUid && lastUid !== nextUid) {
+        clearInMemoryUserState();
+      }
+      lastUid = nextUid;
       setUser(fbUser);
       setAuthLoading(false);
       if (!fbUser) {
-        setProfile(null);
-        setTrainingPlans([]);
-        setPhases([]);
-        setHabits([]);
-        setDailyLogs([]);
-        setDayStatusList([]);
-        setWorkoutTemplates([]);
-        setWorkoutSessions([]);
-        setDataLoaded(false);
+        clearInMemoryUserState();
+      } else {
+        void refreshBrowserCache();
       }
     });
-  }, []);
+  }, [clearInMemoryUserState, refreshBrowserCache]);
+
+  // Gently check for new deployed app versions when returning to the tab
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshBrowserCache();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshBrowserCache]);
 
   // Live Firestore subscriptions
   useEffect(() => {
